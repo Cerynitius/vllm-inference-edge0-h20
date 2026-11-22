@@ -1,0 +1,17 @@
+--- /root/miniconda3/lib/python3.12/site-packages/vllm/v1/core/kv_cache_utils.py.orig1122	2026-11-22 13:31:37.006062078 +0800
++++ /root/miniconda3/lib/python3.12/site-packages/vllm/v1/core/kv_cache_utils.py	2026-11-22 13:31:37.026061973 +0800
+@@ -1101,6 +1101,14 @@
+             group.kv_cache_spec.max_memory_usage_bytes(vllm_config),
+             group.kv_cache_spec.page_size_bytes,
+         )
++        try:
++            _sp = group.kv_cache_spec
++            logger.info("edge0 kv group: %s layers=%d block_size=%s page_bytes=%d required_blocks_per_req=%d "
++                        "max_mem_bytes=%d extra=%s", type(_sp).__name__, len(group.layer_names), _sp.block_size,
++                        _sp.page_size_bytes, required, _sp.max_memory_usage_bytes(vllm_config),
++                        getattr(_sp, "num_speculative_blocks", getattr(_sp, "sliding_window", "")))
++        except Exception as _e:
++            logger.info("edge0 kv group log failed: %s", _e)
+         if group.host_resident:
+             host_blocks_per_request += required
+         else:

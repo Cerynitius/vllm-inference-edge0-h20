@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edge0 推理状态</title>
+<style>
+:root{--bg:#0f1115;--fg:#e6e8ec;--mute:#8a909c;--line:#262a33;--card:#161920;--a:#5aa9ff;--b:#f5a524;--c:#3ecf8e;--bad:#ff5c5c}
+:root[data-theme="light"]{--bg:#f6f7f9;--fg:#15171c;--mute:#5d6470;--line:#dde0e6;--card:#fff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);
+font:14px/1.35 system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
+.wrap{height:100vh;display:grid;grid-template-rows:auto auto 1fr;gap:10px;padding:12px 16px}
+.line{font-size:15px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line b{color:var(--fg);font-weight:600}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.t{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.t .k{color:var(--mute);font-size:12px}.t .v{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:2px}
+.t .s{color:var(--mute);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.charts{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;min-height:0}
+.c{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;min-height:0}
+.c .h{font-size:12px;color:var(--mute);display:flex;gap:14px}.c .h i{font-style:normal}
+.c canvas{flex:1;width:100%;min-height:0}
+@media (max-width:900px){html,body{overflow:auto}.wrap{height:auto}.tiles{grid-template-columns:repeat(2,1fr)}
+.charts{grid-template-columns:1fr;grid-template-rows:repeat(4,220px)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="line" id="line">连接中…</div>
+  <div class="tiles">
+    <div class="t"><div class="k">总吞吐 tok/s</div><div class="v" id="tps">–</div><div class="s" id="tps_s"></div></div>
+    <div class="t"><div class="k">单请求 decode tok/s</div><div class="v" id="dec">–</div><div class="s" id="dec_s"></div></div>
+    <div class="t"><div class="k">首 token（近 60 s）</div><div class="v" id="ttft">–</div><div class="s" id="ttft_s"></div></div>
+    <div class="t"><div class="k">运行 / 排队</div><div class="v" id="rq">–</div><div class="s" id="rq_s"></div></div>
+    <div class="t"><div class="k">KV 占用</div><div class="v" id="kv">–</div><div class="s" id="kv_s"></div></div>
+    <div class="t"><div class="k">GPU</div><div class="v" id="gpu">–</div><div class="s" id="gpu_s"></div></div>
+  </div>
+  <div class="charts">
+    <div class="c"><div class="h">吞吐 tok/s <i style="color:var(--a)">— prefill</i><i style="color:var(--b)">— decode</i></div><canvas id="c1"></canvas></div>
+    <div class="c"><div class="h">单请求 decode tok/s <i style="color:var(--c)">— 均值</i></div><canvas id="c2"></canvas></div>
+    <div class="c"><div class="h">请求数 <i style="color:var(--a)">— 运行</i><i style="color:var(--b)">— 排队</i></div><canvas id="c3"></canvas></div>
+    <div class="c"><div class="h">KV 占用 % <i style="color:var(--a)">— KV</i></div><canvas id="c4"></canvas></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id), css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const f=(x,d=0)=>x==null||isNaN(x)?"–":Number(x).toFixed(d);
+function draw(id,series,ymaxFix){
+  const cv=$(id),r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight; if(!w||!h)return;
+  cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.clearRect(0,0,w,h);
+  const pl=42,pb=16,pt=6,W=w-pl-6,H=h-pb-pt;
+  let ymax=ymaxFix||0; if(!ymaxFix)for(const s of series)for(const p of s.d)if(p!=null&&p>ymax)ymax=p; ymax=ymaxFix?ymaxFix:(ymax>0?ymax*1.1:1);
+  g.strokeStyle=css("--line");g.fillStyle=css("--mute");g.font="11px system-ui";g.lineWidth=1;
+  for(let i=0;i<=3;i++){const y=pt+H*i/3;g.beginPath();g.moveTo(pl,y);g.lineTo(pl+W,y);g.stroke();
+    const v=ymax*(1-i/3);g.fillText(v>=1000?(v/1000).toFixed(1)+"k":v.toFixed(v<10?1:0),4,y+4);}
+  g.fillText("-30 min",pl,h-3);g.fillText("现在",pl+W-24,h-3);
+  for(const s of series){const n=s.d.length;if(n<2)continue;g.strokeStyle=css(s.c);g.lineWidth=2;g.beginPath();let on=false;
+    s.d.forEach((p,i)=>{if(p==null){on=false;return}const x=pl+W*(i+(450-n))/449,y=pt+H*(1-p/ymax);on?g.lineTo(x,y):g.moveTo(x,y);on=true});g.stroke();}
+}
+async function tick(){
+  let j; try{j=await (await fetch("status.json",{cache:"no-store"})).json()}catch(e){$("line").innerHTML='<span class="dot" style="background:var(--bad)"></span>面板连接失败';return}
+  const s=j.now,e=s.env||{},gp=s.gpu||{},kvi=s.kvinfo||{},gw=s.gw||{};
+  const up=s.up, st=up?(s.running>0||s.waiting>0?"服务中":"空闲"):"服务未就绪（加载中或已停止）";
+  $("line").innerHTML=`<span class="dot" style="background:${up?"var(--c)":"var(--bad)"}"></span><b>${st}</b> · 调度 <b>${s.sched||"?"}</b> · GDN 回放 <b>${e.replay?"开":"关"}</b> · 近 5 分钟网关请求 <b>${gw.req5m??0}</b>${gw.unauth5m?` · 未授权 ${gw.unauth5m}`:""}${gw.err5m?` · <span style="color:var(--bad)">5xx ${gw.err5m}</span>`:""} · ${new Date(s.t*1000).toLocaleTimeString()}`;
+  $("tps").textContent=f((s.prompt_tps||0)+(s.gen_tps||0));$("tps_s").textContent=`prefill ${f(s.prompt_tps)} · decode ${f(s.gen_tps)}`;
+  $("dec").textContent=f(s.dec_req_tps,1);$("dec_s").textContent=`接受长度 ${f(s.accept,2)}${(s.sched||'').match(/保底 (\d+)/)?' · 保底目标 '+(s.sched.match(/保底 (\d+)/)[1])+' tok/s':''}`;
+  $("ttft").textContent=s.ttft_mean!=null?f(s.ttft_mean,1)+" s":"–";$("ttft_s").textContent=`p50 ≤${f(s.ttft_p50,1)} s · p90 ≤${f(s.ttft_p90,1)} s`;
+  $("rq").textContent=`${f(s.running)} / ${f(s.waiting)}`;$("rq_s").textContent=`上限 ${e.seqs||"?"} · 抢占累计 ${f(s.preempt)}`;
+  $("kv").textContent=f(s.kv,1)+"%";$("kv_s").textContent=kvi.tokens?`池 ${(kvi.tokens/1e6).toFixed(2)}M token · ${f(kvi.sessions,2)} 个满 256K`:"";
+  $("gpu").textContent=f(gp.util)+"%";$("gpu_s").textContent=`${f(gp.mem_used/1024,1)}/${f(gp.mem_total/1024,0)} GB · ${f(gp.power)} W · ${f(gp.temp)}°C`;
+  const H=j.hist;draw("c1",[{d:H.map(p=>p.prompt_tps),c:"--a"},{d:H.map(p=>p.gen_tps),c:"--b"}]);
+  draw("c2",[{d:H.map(p=>p.dec_req_tps),c:"--c"}]);
+  draw("c3",[{d:H.map(p=>p.running),c:"--a"},{d:H.map(p=>p.waiting),c:"--b"}]);
+  draw("c4",[{d:H.map(p=>p.kv),c:"--a"}],100);
+}
+tick();setInterval(tick,2000);addEventListener("resize",tick);
+</script>
+</body>
+</html>

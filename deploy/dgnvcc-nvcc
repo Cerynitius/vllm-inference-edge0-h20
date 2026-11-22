@@ -1,0 +1,2 @@
+#!/bin/bash
+exec /root/miniconda3/lib/python3.12/site-packages/nvidia/cu13/bin/nvcc -DCCCL_DISABLE_CTK_COMPATIBILITY_CHECK "$@"
