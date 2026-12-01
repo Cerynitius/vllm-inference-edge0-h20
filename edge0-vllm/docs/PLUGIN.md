@@ -136,8 +136,8 @@ What the table means for tuning (DESIGN 4.1, now calibrated):
   fraction of the token's 10 selections: about 21 ms at h=0 and about 12.5 ms at h=0.5. Strata does 121 tok/s solo
   (MTP and CPU expert compute), so at concurrency 1 the hit rate and MTP are what matter.
 - At high concurrency the per-layer cost is set by distinct cold experts. At 64 tokens per step and h_touch=0.3,
-  about 262 cold experts per layer → ~9.4 ms/layer → ~450 ms/step → ~140 tok/s, versus Strata's 81 tok/s at
-  concurrency 32 with `--batch 8`.
+  about 262 cold experts per layer → ~9.4 ms/layer → ~450 ms/step → ~140 tok/s aggregate over the 64 concurrent streams,
+  versus Strata's 81 tok/s aggregate at concurrency 32 with `--batch 8`.
 
 Bring-up placement from `profile.bin`:
 
